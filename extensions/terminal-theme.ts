@@ -75,6 +75,9 @@ export function requestTerminalColorScheme(): void {
  * reporting on ourselves and consume the events so they never reach the editor.
  */
 export function startFocusResync(ui: any, isEnabled: () => boolean, io: TerminalIo = processIo): void {
+	// No terminal (e.g. --mode rpc): a stdin "data" listener would put piped stdin
+	// into flowing mode and swallow input before pi's own reader attaches (#48).
+	if (io === processIo && (!process.stdin.isTTY || !process.stdout.isTTY)) return;
 	const s = state();
 	s.isEnabled = isEnabled;
 	if (s.io && s.io !== io) {

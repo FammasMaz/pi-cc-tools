@@ -3,6 +3,12 @@
 > [!IMPORTANT]
 > **1.0.69 — package rename (permanent).** Canonical npm name is now [`pi-claude-code-ui`](https://www.npmjs.com/package/pi-claude-code-ui). `pi-claude-style-tools` is legacy and will not receive further releases. Install with `pi install npm:pi-claude-code-ui` or `npm i pi-claude-code-ui`.
 
+## 1.0.115 — 2026-12-02
+
+### Fixed
+
+- **`pi --mode rpc` no longer loses the first request** ([#48](https://github.com/FammasMaz/pi-cc-tools/issues/48)). With `"theme": "system"`, the terminal-focus watcher attached a listener to stdin even when there was no terminal. That put piped stdin into flowing mode, so an RPC host's first JSON line could be consumed before pi's own reader attached, and the host waited forever. The watcher now stays off when stdin or stdout isn't a TTY.
+
 ## 1.0.112 — 2026-11-10
 
 > [!WARNING]

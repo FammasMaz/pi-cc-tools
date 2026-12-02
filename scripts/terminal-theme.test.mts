@@ -110,3 +110,19 @@ test("focus-in asks the terminal for its color scheme, and focus events never re
 	input.emit("data", "\x1b[I");
 	assert.equal(writes.length, before, "nothing is requested while the option is off");
 });
+
+test("without a TTY (pi --mode rpc) stdin is left paused so pi's reader gets the first request", async () => {
+	const { spawnSync } = await import("node:child_process");
+	const moduleUrl = new URL("../extensions/terminal-theme.ts", import.meta.url).href;
+	const script = `
+		const t = await import(${JSON.stringify(moduleUrl)});
+		t.startFocusResync({ onTerminalInput: () => () => {} }, () => true);
+		console.log(JSON.stringify({ listeners: process.stdin.listenerCount("data"), flowing: process.stdin.readableFlowing }));
+	`;
+	const child = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], {
+		input: '{"id":"1","type":"get_state"}\n',
+		encoding: "utf8",
+	});
+	assert.equal(child.status, 0, child.stderr);
+	assert.deepEqual(JSON.parse(child.stdout.trim().split("\n").pop()!), { listeners: 0, flowing: null });
+});
