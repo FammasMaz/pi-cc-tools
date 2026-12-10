@@ -211,14 +211,21 @@ interface SettingsFile {
 	 */
 	spinnerStatusColor?: string;
 	/**
-	 * Thinking display mode. `live` (default): only the currently-streaming
-	 * thinking is expanded; finished thinking collapses to a one-line
-	 * `Thought for Xs` row (Ctrl+O still expands it). `full`: thinking always
-	 * renders expanded, like stock pi. `latest`: like `live`, but only the latest
-	 * assistant message keeps its thinking; earlier ones drop it entirely, and the
-	 * tool rows they separated merge into one group.
+	 * Thinking display mode. `live` (default): non-Anthropic thinking folds
+	 * (trace models show a tail preview while streaming, summary models stay
+	 * hidden) and finished thinking collapses to a one-line `Thought for Xs`
+	 * row; Anthropic/Claude models keep the legacy live behavior. `full`:
+	 * thinking always renders expanded, like stock pi. `latest`: like `live`,
+	 * but only the latest assistant message keeps its thinking; earlier ones
+	 * drop it entirely, and the tool rows they separated merge into one group.
 	 */
 	thinkingMode?: "live" | "full" | "latest";
+	/**
+	 * Terminal-visible lines retained by the streaming fold preview for
+	 * non-Anthropic trace models (thinking-fold behavior). Defaults to 5;
+	 * clamped to 1-20. Set via `/cc-tools thinking preview <n>`.
+	 */
+	thinkingFoldPreviewLines?: number;
 }
 
 let _settingsCache: { value: SettingsFile; timestamp: number } | null = null;
@@ -628,6 +635,54 @@ const THINKING_MODES = ["live", "full", "latest"] as const;
 
 function getThinkingMode(): ThinkingMode {
 	return getMode(readSettings().thinkingMode, THINKING_MODES, "live");
+}
+
+function getThinkingFoldPreviewLines(): number {
+	const raw = readSettings().thinkingFoldPreviewLines;
+	const value = typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : 5;
+	return Math.min(20, Math.max(1, value));
+}
+
+/**
+ * How a model's thinking streams, for the fold behavior merged in from
+ * pi-thinking-fold: `anthropic` (Claude, any provider) keeps the legacy
+ * rendering untouched; `summary` (OpenAI Responses / Google) carries only a
+ * headline summary, so it stays hidden while streaming; `trace` (everything
+ * else, incl. opencode-cli-runner and OpenRouter completions) streams the
+ * full reasoning text and gets a tail preview while streaming.
+ */
+type ThinkingFoldBehavior = "anthropic" | "summary" | "trace";
+
+function classifyThinkingFoldBehavior(message: any): ThinkingFoldBehavior {
+	const api = String(message?.api ?? "").toLowerCase();
+	const provider = String(message?.provider ?? "").toLowerCase();
+	const model = String(message?.model ?? "").toLowerCase();
+	const isClaude = provider === "anthropic"
+		|| model.startsWith("anthropic/claude")
+		|| model.startsWith("~anthropic/claude")
+		|| /(^|[/._-])claude($|[-_.])/i.test(model);
+	if (isClaude) return "anthropic";
+	if (/responses$/.test(api) || /^google-(?:generative-ai|vertex)$/.test(api)) return "summary";
+	return "trace";
+}
+
+// Ctrl+T (Pi's hideThinkingBlock toggle) is the fold's expand switch for
+// non-Anthropic models, mirroring pi-thinking-fold: the first press syncs to
+// "collapsed" (the forked fold already renders collapsed at the Pi default
+// of expanded), later presses flip between folded and fully expanded.
+let lastSeenHideThinkingBlock: boolean | undefined;
+let hideThinkingBlockToggled = false;
+
+function thinkingFoldExpandedAll(currentHideThinkingBlock: boolean): boolean {
+	if (lastSeenHideThinkingBlock === undefined) {
+		lastSeenHideThinkingBlock = currentHideThinkingBlock;
+		return false;
+	}
+	if (currentHideThinkingBlock !== lastSeenHideThinkingBlock) {
+		lastSeenHideThinkingBlock = currentHideThinkingBlock;
+		hideThinkingBlockToggled = true;
+	}
+	return hideThinkingBlockToggled && !currentHideThinkingBlock;
 }
 
 function isAssistantThinkingComplete(comp: any, message: any): boolean {
@@ -3109,6 +3164,9 @@ class ThinkingParagraph {
 	private cachedHovered = false;
 	private chromeEpoch = -1;
 	private options?: MarkdownOptions;
+	private fold?: { maxLines: number; header?: string };
+	/** True while this paragraph is a streaming fold preview (tail lines only). Clicking it expands instead of hiding. */
+	readonly foldPreview: boolean;
 
 	setHovered(hovered: boolean): void {
 		if (this.hovered === hovered) return;
@@ -3121,11 +3179,14 @@ class ThinkingParagraph {
 		_markdownTheme: ConstructorParameters<typeof Markdown>[3],
 		_defaultTextStyle?: ConstructorParameters<typeof Markdown>[4],
 		options?: MarkdownOptions,
+		fold?: { maxLines: number; header?: string },
 	) {
 		// Prefix only the renderer's private copy. The assistant message itself is
 		// canonical session data and must remain untouched for compaction replay.
 		this.text = prefixThinkingLine(stripTransientMagicContextTags(text), undefined);
 		this.options = options;
+		this.fold = fold;
+		this.foldPreview = !!fold && fold.maxLines > 0;
 	}
 
 	private thinkingMarkdown(): InstanceType<typeof Markdown> {
@@ -3187,11 +3248,15 @@ class ThinkingParagraph {
 			this.cachedLines = [clampLineWidth(` ${prefix} `, safeWidth)];
 			return this.cachedLines;
 		}
-		const lines = sanitizeRenderedTextBlockLines(md.render(safeWidth - PREFIX_W), safeWidth - PREFIX_W);
+		const allLines = sanitizeRenderedTextBlockLines(md.render(safeWidth - PREFIX_W), safeWidth - PREFIX_W);
+		// Fold preview (pi-thinking-fold behavior): render the full Markdown
+		// first, then keep only its final terminal-visible rows so the block
+		// holds a fixed height while reasoning streams instead of growing.
+		const lines = this.foldPreview && this.fold ? allLines.slice(-this.fold.maxLines) : allLines;
 		const displayLines = this.hovered ? lines.map((line) => brightenRenderedLine(line)) : lines;
 		let symbolPlaced = false;
 		const gutter = copySkip("   ");
-		const rendered = displayLines.map((line: string) => {
+		const mapped = displayLines.map((line: string) => {
 			if (!symbolPlaced && stripAnsi(line).trim()) {
 				symbolPlaced = true;
 				// The "Thinking: " label is presentation added by prefixThinkingLine, not the thought.
@@ -3199,7 +3264,12 @@ class ThinkingParagraph {
 				return `${copySkip(` ${prefix} `)}${unlabeled}`;
 			}
 			return `${gutter}${line}`;
-		}).map((line) => clampLineWidth(line, safeWidth));
+		});
+		const header = this.foldPreview ? this.fold?.header : undefined;
+		const withHeader = header
+			? [`${copySkip(` ${prefix} `)}${WORKED_LINE_FG}${header}${RESET}`, ...mapped]
+			: mapped;
+		const rendered = withHeader.map((line) => clampLineWidth(line, safeWidth));
 		this.cachedWidth = width;
 		this.cachedHovered = this.hovered;
 		this.cachedLines = rendered;
@@ -3700,26 +3770,51 @@ function patchAssistantMessages(): void {
 		}
 		// Thinking display:
 		// When thinking blocks are expanded via Ctrl+T (`hideThinkingBlock === false`),
-		// all thinking blocks (old and new) render in full markdown.
-		// When thinking blocks are collapsed (`hideThinkingBlock === true`):
+		// all thinking blocks (old and new) render in full markdown — except the
+		// merged pi-thinking-fold behavior below, which owns non-Anthropic models
+		// in "live"/"latest" modes regardless of that flag (Pi defaults it to
+		// expanded, which is why opencode/openrouter thinking never collapsed):
+		// - trace models: tail preview while streaming, `Thought for Xs` after.
+		// - summary models (Responses/Google): hidden while streaming, then
+		//   `Thought for Xs`.
+		// - Anthropic/Claude models: legacy path, untouched.
+		// Ctrl+T still expands the fold (see thinkingFoldExpandedAll), and a
+		// per-run override (click) still wins over the fold.
+		// Legacy collapsed path (`hideThinkingBlock === true`):
 		// - "live" mode (default): the actively-streaming thinking block renders
 		//   expanded while streaming, and collapses to `Thought for Xs` once done.
 		// - "full" mode: behaves like stock pi (stays collapsed).
 		const liveMode = getThinkingMode() !== "full";
 		const thinkingCollapsed = !!(this as any).hideThinkingBlock;
 		const override = (this as any).thinkingVisibilityOverrides?.get?.(0);
-		const showLiveThinking = liveMode && thinkingCollapsed && override !== true && isLiveThinkingMessage(this, message);
-		const hideThinking = override ?? (thinkingCollapsed && !showLiveThinking);
+		const foldBehavior = classifyThinkingFoldBehavior(message);
+		const applyThinkingFold = liveMode
+			&& !thinkingFoldExpandedAll(thinkingCollapsed)
+			&& foldBehavior !== "anthropic"
+			&& override === undefined
+			&& messageHasThinkingContent(message);
+		const liveThinking = isLiveThinkingMessage(this, message);
+		const showLiveThinking = !applyThinkingFold && liveMode && thinkingCollapsed && override !== true && liveThinking;
+		const showFoldPreview = applyThinkingFold && foldBehavior === "trace" && liveThinking;
+		const hideThinking = applyThinkingFold
+			? !showFoldPreview
+			: override ?? (thinkingCollapsed && !showLiveThinking);
 		if (hideThinking && messageHasThinkingContent(message)) {
 			// Pi wraps this in theme.italic/fg again — keep plain label for the placeholder pass.
 			(this as any).hiddenThinkingLabel = "Thinking…";
 		}
-		if (showLiveThinking) (this as any).hideThinkingBlock = false;
+		// Pi only builds a hidden placeholder child when hideThinkingBlock is
+		// true *during* its build, so folded-hidden messages (summary streaming,
+		// completed trace/summary) must force it too — the component's own flag
+		// is restored afterwards either way.
+		const buildThinkingExpanded = showLiveThinking || showFoldPreview;
+		if (buildThinkingExpanded) (this as any).hideThinkingBlock = false;
+		else if (applyThinkingFold) (this as any).hideThinkingBlock = true;
 		try {
 			// Call original to build all children (text, thinking, spacers, errors)
 			originalUpdateContent.call(this, message, isStreaming);
 		} finally {
-			if (showLiveThinking) (this as any).hideThinkingBlock = true;
+			if (buildThinkingExpanded || applyThinkingFold) (this as any).hideThinkingBlock = thinkingCollapsed;
 		}
 		// Replace text-block Markdown children with DottedParagraph wrappers
 		const container = (this as any).contentContainer;
@@ -3727,6 +3822,9 @@ function patchAssistantMessages(): void {
 		if (hideThinking && messageHasThinkingContent(message)) {
 			replaceHiddenThinkingPlaceholders(container, message);
 		}
+		const foldHeader = showFoldPreview
+			? `Thinking ${formatThoughtDuration(Math.max(0, Date.now() - (thinkingBlockStartMs > 0 ? thinkingBlockStartMs : typeof message.timestamp === "number" ? message.timestamp : Date.now())))} · ${keyText("app.thinking.toggle") || "ctrl+t"} to expand`
+			: undefined;
 		const mdTheme = (this as any).markdownTheme;
 		for (let i = container.children.length - 1; i >= 0; i--) {
 			const child = container.children[i];
@@ -3738,7 +3836,7 @@ function patchAssistantMessages(): void {
 				const isThinking = !!(inner as any).defaultTextStyle?.italic;
 				if (isThinking) {
 					const style = (inner as any).defaultTextStyle;
-					const replacement = new ThinkingParagraph(text, mdTheme, style, options);
+					const replacement = new ThinkingParagraph(text, mdTheme, style, options, showFoldPreview ? { maxLines: getThinkingFoldPreviewLines(), header: foldHeader } : undefined);
 					if ((child as any)?.child !== undefined) {
 						(child as any).child = replacement;
 					} else {
@@ -3850,7 +3948,9 @@ function patchAssistantFullscreenMouse(): void {
 				? this.thinkingVisibilityOverrides
 				: new Map();
 			this.thinkingVisibilityOverrides = overrides;
-			const expanding = hovered instanceof ThinkingParagraph;
+			// Override value is the hidden flag: a fully-expanded paragraph hides
+			// on click, but a fold preview expands to full thinking instead.
+			const expanding = hovered instanceof ThinkingParagraph && !hovered.foldPreview;
 			keepClickedRowInPlace(undefined, expanding, this, event);
 			overrides.set(0, expanding);
 			this.updateContent(this.lastMessage);
@@ -8395,6 +8495,7 @@ export default function (pi: ExtensionAPI) {
 			`Tool style: ${toolBackgroundMode}`,
 			`Tool grouping: ${toolGroupingEnabled() ? "on" : "off"}`,
 			`Thinking: ${getThinkingMode()}`,
+			`Thinking fold: ${getThinkingFoldPreviewLines()} preview lines (non-Anthropic, live/latest)`,
 			`Bash labels: ${bashIntentMode}`,
 			`Extra detail: ${extraToolOutputExpanded ? "on" : "off"} (${rawKeyHint("ctrl+shift+o", "toggle")})`,
 		].join("\n"), "info");
@@ -8423,15 +8524,16 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (first === "thinking") {
 				const second = parts[1] ?? "";
-				return [...THINKING_MODES, "status"]
+				return [...THINKING_MODES, "preview", "status"]
 					.filter((m) => m.startsWith(second))
 					.map((m) => ({
 						value: `thinking ${m}`,
 						label: m,
 						description:
-							m === "live" ? "Only the thinking in progress expands; finished thinking is a Thought for Xs row (default)"
+							m === "live" ? "Non-Anthropic thinking folds (tail preview while streaming); finished thinking is a Thought for Xs row (default)"
 							: m === "full" ? "Thinking always expanded, like stock pi"
 							: m === "latest" ? "Like live, but only the latest message keeps its thinking; tool calls around earlier thinking merge"
+							: m === "preview" ? "Set fold preview lines for streaming non-Anthropic thinking: /cc-tools thinking preview 8"
 							: "Show the current mode",
 					}));
 			}
@@ -8506,7 +8608,22 @@ export default function (pi: ExtensionAPI) {
 			if (sub === "thinking") {
 				const arg = (parts[1] ?? "status").toLowerCase();
 				if (arg === "status" || !arg) {
-					if (ctx.hasUI) ctx.ui.notify(`Thinking: ${getThinkingMode()} (live = only streaming thinking expands; full = always expanded; latest = only the latest message keeps its thinking)`, "info");
+					if (ctx.hasUI) ctx.ui.notify(`Thinking: ${getThinkingMode()} (live = non-Anthropic thinking folds to a tail preview while streaming, then Thought for Xs; full = always expanded; latest = only the latest message keeps its thinking) · fold preview: ${getThinkingFoldPreviewLines()} lines`, "info");
+					return;
+				}
+				if (arg === "preview") {
+					const lines = Number.parseInt(parts[2] ?? "", 10);
+					if (!Number.isInteger(lines) || lines < 1 || lines > 20) {
+						if (ctx.hasUI) ctx.ui.notify("Usage: /cc-tools thinking preview <1-20>", "error");
+						return;
+					}
+					writeSettingsKey("thinkingFoldPreviewLines", lines);
+					applyThinkingModeToChats();
+					if (ctx.hasUI) {
+						ctx.ui.setToolsExpanded(ctx.ui.getToolsExpanded());
+						requestChatRender(ctx);
+						ctx.ui.notify(`Thinking fold preview → ${lines} lines (non-Anthropic trace models, while streaming)`, "info");
+					}
 					return;
 				}
 				if (!(THINKING_MODES as readonly string[]).includes(arg)) {
