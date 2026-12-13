@@ -63,3 +63,9 @@ for (const name of ["read", "bash", "grep", "find", "ls", "write", "edit"]) {
 		assert.equal(call.ctx, ctx, `${name} must pass the 5th ctx argument through unchanged`);
 	});
 }
+
+test("bash override preserves the native output schema for Code Mode", () => {
+	assert.deepEqual(tools.get("bash").outputSchema, {
+		type: "object", properties: { output: { type: "string" } },
+	});
+});
