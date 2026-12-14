@@ -3,6 +3,18 @@
 > [!IMPORTANT]
 > **1.0.69 — package rename (permanent).** Canonical npm name is now [`pi-claude-code-ui`](https://www.npmjs.com/package/pi-claude-code-ui). `pi-claude-style-tools` is legacy and will not receive further releases. Install with `pi install npm:pi-claude-code-ui` or `npm i pi-claude-code-ui`.
 
+## Unreleased
+
+### Fixed
+
+- `grep` and `find` keep their styled header when `path` arrives before `pattern` during streaming.
+
+### Behavior change
+
+- On pi with `registerToolRenderer` (1.0.1+), the UI no longer registers `read`, `grep`, `find` or `ls`. New sessions no longer gain `grep`, `find` or `ls` just by loading the UI. Pi's tool settings apply; resumed sessions may restore tools, and other extensions can still enable them. To opt in with no existing `defaultTools`, use `"defaultTools": ["+grep", "+find", "+ls"]`. Otherwise extend your existing list, respecting any exclusions.
+- Native `read` now honors `images.autoResize` again. In Code Mode, successful image reads can return `{ type, data, mimeType, note }` instead of a string. Text and image-processing failures can still return text.
+- Same-name providers can now execute their own tools. The UI matches by name and expects pi-shaped inputs and results, so provider-specific labels may disappear and context lines may inflate match counts. Older pi versions without the renderer API keep the previous execution and activation behavior.
+
 ## 1.0.115 — 2026-12-02
 
 ### Fixed

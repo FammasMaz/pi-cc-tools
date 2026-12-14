@@ -188,7 +188,9 @@ pi before 1.4 does not expose concrete theme colors. There, diffs fall back to `
 
 ## Notes
 
-The extension targets recent pi versions, where tool renderers receive `renderCall(args, theme, context)` and `renderResult(result, { expanded, isPartial }, theme, context)`. pi has no public hook for restyling tools that other extensions register, so the extension patches pi's container rendering to give every tool row the same frame.
+On pi versions with `registerToolRenderer` (1.0.1+), the extension styles `read`, `grep`, `find` and `ls` without enabling or executing them. Pi or another extension supplies the tools. To add search and listing to pi's defaults, use `"defaultTools": ["+grep", "+find", "+ls"]` in `settings.json`. If you already have a tool list, add only the names you want to that list instead of replacing it.
+
+Older pi versions still use the seven tool overrides. The extension continues to enhance `bash`, `edit` and `write` and patch container rendering for grouping and third-party tools.
 
 ## Credits
 
