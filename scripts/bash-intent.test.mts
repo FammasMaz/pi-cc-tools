@@ -110,11 +110,10 @@ test("by default bash gains displaySummary and guidance; an explicit off keeps t
 				"--input-type=module",
 				"-e",
 				`import { register } from "node:module";
-import "./scripts/ts-resolve-loader.mjs";
-register("./scripts/ts-resolve-loader.mjs", import.meta.url);
+register(${JSON.stringify(new URL("./ts-resolve-loader.mjs", import.meta.url).href)}, import.meta.url);
 const tools = new Map();
 const pi = { registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, registerShortcut() {}, on() {}, getThinkingLevel: () => "off", getAllTools: () => [...tools.values()] };
-(await import("./extensions/index.ts")).default(pi);
+(await import(${JSON.stringify(new URL("../extensions/index.ts", import.meta.url).href)})).default(pi);
 const bash = tools.get("bash");
 console.log(JSON.stringify({ hasDisplaySummary: !!bash.parameters.properties.displaySummary, promptGuidelines: bash.promptGuidelines }));`,
 			], {
