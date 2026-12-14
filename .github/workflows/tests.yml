@@ -19,13 +19,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22", "24"]
+        node: ["^22.19.0", "24"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            scripts/modern/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm ci --prefix scripts/modern
+      - run: npm run test:modern
+      - run: npm run test:fullscreen
+      - run: npm run test:fullscreen-copy

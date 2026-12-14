@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-const require = createRequire(import.meta.url);
-const root = process.env.PI_AGENT_ROOT ?? resolve(require.resolve("@earendil-works/pi-coding-agent/dist/index.js"), "../..");
-const { version } = require(`${root}/node_modules/@earendil-works/pi-tui/package.json`);
-const [major = 0, minor = 0] = version.split(".").map(Number);
-if (major === 0 && minor < 85) {
-	throw new Error(`Fullscreen mouse test requires Pi TUI 0.85+ (found ${version}); set PI_AGENT_ROOT to a current Pi install`);
-}
-const extensionPath = resolve(fileURLToPath(new URL("../extensions/index.ts", import.meta.url)));
+import { root, tui as tuiRoot, extensionPath, rendererFor } from "./modern/host.mjs";
+// Hover brightening operates on 24-bit ANSI, even on a headless CI runner.
+process.env.COLORTERM = "truecolor";
 const { initTheme } = await import(`${root}/dist/modes/interactive/theme/theme.js`);
 initTheme("dark", false);
-const { Container, TuiAltScreen, getCapabilities, setCapabilityOverrides } = await import(`${root}/node_modules/@earendil-works/pi-tui/dist/index.js`);
-const { renderLayoutFrame } = await import(`${root}/node_modules/@earendil-works/pi-tui/dist/layout.js`);
-const { dispatchMouseEvent } = await import(`${root}/node_modules/@earendil-works/pi-tui/dist/tui.js`);
+const { Container, TuiAltScreen, getCapabilities, setCapabilityOverrides } = await import(`${tuiRoot}/dist/index.js`);
+const { renderLayoutFrame } = await import(`${tuiRoot}/dist/layout.js`);
+const { dispatchMouseEvent } = await import(`${tuiRoot}/dist/tui.js`);
 const {
 	AssistantMessageComponent,
 	ToolExecutionComponent,
@@ -30,9 +22,7 @@ if (errors?.length) {
 	console.error(errors);
 	process.exit(1);
 }
-const extension = extensions[0];
-const readTool = extension.tools.get("read");
-const read = readTool?.definition ?? readTool;
+const read = rendererFor(extensions, "read");
 if (!read?.renderCall) {
 	console.error("read renderer missing", read);
 	process.exit(1);
@@ -61,10 +51,12 @@ chat.addChild(secondTool);
 const group = chat.children.find((child) => Array.isArray(child.tools));
 check("tools grouped", !!group, chat.children.map((child) => child.constructor.name).join(","));
 if (group) {
+	group.setExpanded(true);
 	const groupLines = group.render(80);
 	group.render(80);
 	const plain = groupLines.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
 	const y = plain.findIndex((line, i) => i > 1 && line.includes("spinner"));
+	assert.ok(y > 1);
 	const wheelEvent = dispatchMouseEvent(group, {
 		type: "wheel", button: "none", x: 2, y, screenX: 2, screenY: y,
 		width: 80, height: group.render(80).length, shift: false, alt: false, ctrl: false, wheelDelta: -3,
@@ -102,35 +94,33 @@ function fullscreen(component) {
 const realGroup = fullscreen(group);
 group.setExpanded(false);
 realGroup.frame();
-const groupRows = group.render(80).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
-const secondRow = groupRows.findIndex((line) => line.includes("spinner"));
-realGroup.event(0, secondRow);
+const headerRow = group.render(80).findIndex(line => line.includes("Read 2 files"));
+assert.ok(headerRow >= 0);
+realGroup.event(0, headerRow);
 check("fullscreen group leaves press for selection", realGroup.tui.selectionPressActive && !realGroup.tui.mousePressTarget, "group stole selection press");
-realGroup.event(0, secondRow, true);
-check("fullscreen click opens only second tool", !group.tools[0].expanded && group.tools[1].expanded, JSON.stringify(group.tools.map((tool) => tool.expanded)));
-realGroup.frame();
-realGroup.event(0, 1);
-realGroup.event(0, 1, true);
+realGroup.event(0, headerRow, true);
 check("fullscreen header opens all tools", group.tools.every((tool) => tool.expanded), JSON.stringify(group.tools.map((tool) => tool.expanded)));
 realGroup.frame();
-realGroup.event(0, 1);
-realGroup.event(0, 1, true);
-check("fullscreen header collapses all tools", group.tools.every((tool) => !tool.expanded), JSON.stringify(group.tools.map((tool) => tool.expanded)));
-realGroup.frame();
+const secondRow = group.render(80).findIndex(line => line.includes("spinner"));
+assert.ok(secondRow > headerRow);
 realGroup.event(35, 19);
 const unhovered = group.render(80);
 realGroup.event(35, secondRow);
 const hovered = group.render(80);
-check("hover brightens only target row", hovered[secondRow] !== unhovered[secondRow] && hovered.every((line, i) => i === secondRow || line === unhovered[i]), JSON.stringify({ before: unhovered.slice(1, 4), after: hovered.slice(1, 4) }));
+check("hover over a child brightens only the group sentence", hovered[headerRow] !== unhovered[headerRow] && hovered.every((line, i) => i === headerRow || line === unhovered[i]), JSON.stringify({ before: unhovered.slice(1, 4), after: hovered.slice(1, 4) }));
 realGroup.event(35, 2);
 const firstHovered = group.render(80);
-check("hover transfers to sibling row", firstHovered[2] !== unhovered[2] && firstHovered[secondRow] === unhovered[secondRow], "previous row remained bright");
+assert.deepEqual(firstHovered, hovered, "sibling rows share one hover target");
 realGroup.event(35, 19);
 check("hover leaves through blank viewport", group.render(80).every((line, i) => line === unhovered[i]), "hover persisted after moving away");
 realGroup.event(0, secondRow);
-realGroup.event(32, secondRow + 1);
+realGroup.event(32, secondRow - 2);
 check("drag remains transcript selection", realGroup.tui.selectionDragged && !realGroup.tui.mousePressTarget, "drag captured by group");
-realGroup.event(0, secondRow + 1, true);
+realGroup.event(0, secondRow - 2, true);
+
+realGroup.event(0, headerRow);
+realGroup.event(0, headerRow, true);
+check("fullscreen header collapses all tools", group.tools.every((tool) => !tool.expanded), JSON.stringify(group.tools.map((tool) => tool.expanded)));
 
 const repeatedChat = new Container();
 const repeated = ["repeat-1", "repeat-2"].map((id) => {
@@ -155,19 +145,25 @@ for (const [name, id, args] of [
 	["read", "mixed-read", { path: "extensions/index.ts" }],
 	["grep", "mixed-grep", { pattern: "mouse", path: "extensions/index.ts" }],
 ]) {
-	const definition = extension.tools.get(name).definition;
+	const definition = rendererFor(extensions, name);
 	const item = new ToolExecutionComponent(name, id, args, undefined, definition, ui, process.cwd());
 	item.updateResult({ content: [{ type: "text", text: id }], isError: false }, false);
 	mixedChat.addChild(item);
 }
 const mixedGroup = mixedChat.children.find((child) => Array.isArray(child.tools));
 const mixedTui = fullscreen(mixedGroup);
+const mixedHeader = mixedGroup.render(80).findIndex(line => line.includes("searched 1 pattern"));
+assert.ok(mixedHeader >= 0);
+mixedTui.event(0, mixedHeader);
+mixedTui.event(0, mixedHeader, true);
+mixedTui.frame();
+assert.ok(mixedGroup.tools.every(tool => tool.expanded));
 const mixedLines = mixedGroup.render(80).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
 const grepY = mixedLines.findIndex((line) => line.includes("mouse"));
-check("mixed group has separate rows", grepY >= 0, JSON.stringify(mixedLines));
+check("expanded mixed group has separate rows", grepY >= 0, JSON.stringify(mixedLines));
 mixedTui.event(0, grepY);
 mixedTui.event(0, grepY, true);
-check("mixed group click opens grep alone", !mixedGroup.tools[0].expanded && mixedGroup.tools[1].expanded, JSON.stringify(mixedGroup.tools.map((tool) => tool.expanded)));
+check("clicking grep closes the entire mixed group", mixedGroup.tools.every(tool => !tool.expanded), JSON.stringify(mixedGroup.tools.map((tool) => tool.expanded)));
 
 const soloChat = new Container();
 const soloTool = new ToolExecutionComponent("read", "solo", { path: "extensions/index.ts" }, undefined, read, ui, process.cwd());
@@ -242,7 +238,7 @@ const staleMessage = {
 };
 const staleComponent = new AssistantMessageComponent(staleMessage, true);
 check("impossible historical duration repaired", !staleComponent.render(80).join("").includes("20719d") && !staleComponent.render(80).join("").includes("d "), staleComponent.render(80).join(""));
-const handlers = extension.handlers;
+const handlers = extensions[0].handlers;
 const update = (event) => Promise.all((handlers.get("message_update") ?? []).map((handler) => handler(event, { ui: { invalidate() {}, requestRender() {} } })));
 const orphan = { role: "assistant", content: [{ type: "thinking", thinking: "Brief" }], stopReason: "stop" };
 await update({ message: orphan, assistantMessageEvent: { type: "thinking_end" } });

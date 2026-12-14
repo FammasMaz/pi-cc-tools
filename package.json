@@ -47,8 +47,9 @@
   ],
   "scripts": {
     "test": "node scripts/run-tests.mjs",
-    "test:fullscreen": "node scripts/fullscreen-mouse.test.mjs",
-    "test:fullscreen-copy": "node scripts/fullscreen-copy.test.mjs",
+    "test:modern": "node scripts/run-tests.mjs modern",
+    "test:fullscreen": "node scripts/run-tests.mjs fullscreen-mouse",
+    "test:fullscreen-copy": "node scripts/run-tests.mjs fullscreen-copy",
     "typecheck": "tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck extensions/index.ts extensions/spinner.ts",
     "pack:dry-run": "npm pack --dry-run",
     "publish:dry-run": "npm publish --dry-run",

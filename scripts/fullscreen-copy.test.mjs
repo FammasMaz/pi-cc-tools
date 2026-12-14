@@ -1,20 +1,14 @@
 // Fullscreen copy leaves decoration out: drives Pi's real TuiAltScreen render, mouse
 // selection and copy-on-select path over transcript rows rendered by the extension.
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const require = createRequire(import.meta.url);
-const root = process.env.PI_AGENT_ROOT ?? resolve(require.resolve("@earendil-works/pi-coding-agent/dist/index.js"), "../..");
-const extensionPath = resolve(fileURLToPath(new URL("../extensions/index.ts", import.meta.url)));
+import { root, tui as tuiRoot, extensionPath } from "./modern/host.mjs";
 const { initTheme } = await import(`${root}/dist/modes/interactive/theme/theme.js`);
 initTheme("dark", false);
-const PiTui = await import(`${root}/node_modules/@earendil-works/pi-tui/dist/index.js`);
+const PiTui = await import(`${tuiRoot}/dist/index.js`);
 const { Container, ProcessTerminal, TuiAltScreen, sliceByColumn, stripTerminalSequences } = PiTui;
 const { AssistantMessageComponent, ToolExecutionComponent, UserMessageComponent } = await import(`${root}/dist/modes/interactive/components/index.js`);
 if (typeof TuiAltScreen?.prototype?.getActiveSelectionText !== "function") {
-	throw new Error("fullscreen copy test needs a Pi TUI with TuiAltScreen selection; set PI_AGENT_ROOT to a current Pi install");
+	throw new Error("fullscreen copy test needs a Pi TUI with TuiAltScreen selection");
 }
 const loader = await import(`${root}/dist/core/extensions/loader.js`);
 const { extensions, errors } = await loader.loadExtensions([extensionPath], process.cwd());
