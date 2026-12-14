@@ -9118,6 +9118,7 @@ export default function (pi: ExtensionAPI) {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			const summary = stableCallSummary(ctx, "_callSummary", () => {
+				if (typeof args.pattern !== "string") return "";
 				let value = `\"${summarizeText(args.pattern, 40)}\"`;
 				if (args.path) value += ` in ${args.path}`;
 				return value;
@@ -9150,6 +9151,7 @@ export default function (pi: ExtensionAPI) {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			const summary = stableCallSummary(ctx, "_callSummary", () => {
+				if (typeof args.pattern !== "string") return "";
 				let value = `\"${summarizeText(args.pattern, 40)}\"`;
 				if (args.path) value += ` in ${args.path}`;
 				return value;
