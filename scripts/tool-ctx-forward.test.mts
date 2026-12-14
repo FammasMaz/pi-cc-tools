@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -22,16 +23,7 @@ const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ terminalTheme: false }));
 
-const tools = new Map<string, any>();
-(await import("../extensions/index.ts")).default({
-	registerTool: (tool: any) => tools.set(tool.name, tool),
-	registerCommand() {},
-	registerShortcut() {},
-	on() {},
-	getThinkingLevel: () => "off",
-	getAllTools: () => [...tools.values()],
-} as any);
-
+const install = (await import("../extensions/index.ts")).default;
 const received: Map<string, { argc: number; ctx: unknown }> = (globalThis as any).__piToolCtxReceived;
 assert.ok(received, "shim loader must have replaced the Pi tool factories");
 
@@ -52,14 +44,52 @@ const paramsFor: Record<string, unknown> = {
 	edit: { path: "x.txt", oldText: "a", newText: "b" },
 };
 
-for (const name of ["read", "bash", "grep", "find", "ls", "write", "edit"]) {
-	test(`${name} override forwards ctx to Pi's built-in tool`, async () => {
-		const tool = tools.get(name);
-		assert.ok(tool, `${name} override registered`);
-		await tool.execute(`call-${name}`, paramsFor[name], undefined, undefined, ctx);
-		const call = received.get(name);
-		assert.ok(call, `${name} built-in execute was called`);
-		assert.equal(call.argc, 5, `${name} must call the built-in with 5 arguments`);
-		assert.equal(call.ctx, ctx, `${name} must pass the 5th ctx argument through unchanged`);
+const { ToolExecutionComponent } = await import("@earendil-works/pi-coding-agent");
+const { initTheme } = await import("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
+initTheme("dark", false);
+const registries = [false, true].map(modern => {
+	const mode = modern ? "modern" : "legacy";
+	const registry = toolRegistry({ modern });
+	const { tools, registration, resolvers } = registry;
+	const factories: string[] = (globalThis as any).__piToolFactories;
+	factories.length = 0;
+	install({
+		...registration,
+		registerCommand() {},
+		registerShortcut() {},
+		on() {},
+		getThinkingLevel: () => "off",
+		getAllTools: () => [...tools.values()],
+	} as any);
+	const expected = modern ? ["bash", "write", "edit"] : Object.keys(paramsFor);
+	assert.deepEqual([...tools.keys()], expected);
+	assert.deepEqual(factories, expected);
+	assert.equal(resolvers.length, modern ? 1 : 0);
+	for (const name of expected) {
+		test(`${mode}: ${name} override forwards ctx to Pi's built-in tool`, async () => {
+			received.clear();
+			const tool = tools.get(name);
+			assert.ok(tool, `${name} override registered`);
+			await tool.execute(`call-${name}`, paramsFor[name], undefined, undefined, ctx);
+			const call = received.get(name);
+			assert.ok(call, `${name} built-in execute was called`);
+			assert.equal(call.argc, 5, `${name} must call the built-in with 5 arguments`);
+			assert.equal(call.ctx, ctx, `${name} must pass the 5th ctx argument through unchanged`);
+		});
+	}
+	return registry;
+});
+
+for (const name of ["read", "grep", "find", "ls"]) {
+	test(`${name}: both registration paths draw identical rows`, () => {
+		const [legacy, modern] = registries.map(({ rendererFor }) => {
+			const row = new ToolExecutionComponent(name, name, paramsFor[name], undefined, rendererFor(name), { requestRender() {} }, ctx.cwd);
+			row.setArgsComplete();
+			row.updateResult({ content: [{ type: "text", text: "one.txt\ntwo.txt" }], isError: false }, false);
+			const collapsed = row.render(80);
+			row.setExpanded(true);
+			return [collapsed, row.render(80)];
+		});
+		assert.deepEqual(modern, legacy);
 	});
 }

@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -24,11 +25,11 @@ const themes = await import("../node_modules/@earendil-works/pi-coding-agent/dis
 const { contrastRatio } = await import("../extensions/theme-colors.ts");
 themes.initTheme("dark", false);
 
-const tools = new Map<string, any>();
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
 const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
 const commands = new Map<string, any>();
 const fakePi = {
-	registerTool: (tool: any) => tools.set(tool.name, tool),
+	...registration,
 	registerCommand: (name: string, command: any) => commands.set(name, command),
 	registerShortcut() {},
 	on: (event: string, handler: any) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -131,7 +132,7 @@ function connectorColors(themeName: string): Array<{ r: number; g: number; b: nu
 	themes.setTheme(themeName, false);
 	const chat = new Container();
 	for (const [name, args, text] of [["grep", { pattern: "foo" }, "a.ts:1: foo"], ["read", { path: "b.ts" }, "line1"]] as const) {
-		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, tools.get(name), { requestRender() {} } as any, agentDir) as any;
+		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, rendererFor(name), { requestRender() {} } as any, agentDir) as any;
 		row.setArgsComplete();
 		row.updateResult({ content: [{ type: "text", text }], isError: false }, false);
 		chat.addChild(row);
@@ -159,7 +160,7 @@ test("a running bash command does not repeat its script under the row by default
 	try {
 		themes.setTheme("dark", false);
 		const command = "for f in *.py; do\n  echo $f\ndone";
-		const row = new ToolExecutionComponent("bash", "bash-default", { command }, { showImages: false }, tools.get("bash"), { requestRender() {} } as any, agentDir) as any;
+		const row = new ToolExecutionComponent("bash", "bash-default", { command }, { showImages: false }, rendererFor("bash"), { requestRender() {} } as any, agentDir) as any;
 		row.setArgsComplete();
 		row.markExecutionStarted();
 		const lines = row.render(100).map((line: string) => line.replace(/\x1b\[[0-9;]*m/g, "")).filter((line: string) => line.trim());
@@ -174,7 +175,7 @@ test("a running command shows no output lines under its row by default", async (
 	for (const handler of handlers.get("agent_start") ?? []) await handler({}, { ui: {}, hasUI: false });
 	try {
 		themes.setTheme("dark", false);
-		const row = new ToolExecutionComponent("bash", "bash-live", { command: "make" }, { showImages: false }, tools.get("bash"), { requestRender() {} } as any, agentDir) as any;
+		const row = new ToolExecutionComponent("bash", "bash-live", { command: "make" }, { showImages: false }, rendererFor("bash"), { requestRender() {} } as any, agentDir) as any;
 		row.setArgsComplete();
 		row.markExecutionStarted();
 		row.updateResult({ content: [{ type: "text", text: "compiling a.c\ncompiling b.c\nlinking" }], isError: false }, true);

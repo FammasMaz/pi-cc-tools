@@ -6,9 +6,12 @@ import type {
 	BashToolDetails,
 	EditToolDetails,
 	ExtensionAPI,
+	FindToolDetails,
 	GrepToolDetails,
+	LsToolDetails,
 	ReadToolDetails,
 	Theme,
+	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import {
 	AssistantMessageComponent,
@@ -8850,18 +8853,11 @@ export default function (pi: ExtensionAPI) {
 	const cwd = process.cwd();
 	const sp = (path: string) => shortPath(cwd, path);
 
-	const readTool = createReadTool(cwd);
-	pi.registerTool({
-		name: "read",
-		label: "read",
-		description: readTool.description,
-		promptSnippet: (readTool as any).promptSnippet,
-		promptGuidelines: (readTool as any).promptGuidelines,
-		parameters: readTool.parameters,
-		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			// Pi's typings for this tool lag its runtime, which reads ctx.cwd/model; forward ctx anyway.
-			return (readTool.execute as (...args: unknown[]) => ReturnType<typeof readTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
-		},
+	type Display<Params extends ToolDefinition["parameters"], Details> = Pick<
+		ToolDefinition<Params, Details | undefined>, "renderCall" | "renderResult"
+	>;
+
+	const readDisplay: Display<ReturnType<typeof createReadTool>["parameters"], ReadToolDetails> = {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			// SKILL.md reads: render as [skill] block matching /skill:name style
@@ -8911,7 +8907,34 @@ export default function (pi: ExtensionAPI) {
 			text += `\n${buildPreviewText(lines, false, theme, previewLimit(), lines.length, (line) => theme.fg("dim", line || " "))}`;
 			return makeText(ctx.lastComponent, withBranch(text, theme));
 		},
-	});
+	};
+
+	// Pi 1.0.1+ can style historical calls without registering or activating a tool.
+	// Keep the compatibility type local: the 0.79 SDK has no renderer API.
+	type Renderer = typeof readDisplay | typeof grepDisplay | typeof findDisplay | typeof lsDisplay;
+	const api = pi as ExtensionAPI & {
+		registerToolRenderer?: (resolver: (name: string, next: () => Renderer | undefined) => Renderer | undefined) => void;
+	};
+	const registerRenderer = typeof api.registerToolRenderer === "function"
+		? api.registerToolRenderer.bind(api)
+		: undefined;
+	// Preserve the original registration order on older hosts (read before bash).
+	if (!registerRenderer) {
+		const readTool = createReadTool(cwd);
+		pi.registerTool({
+			name: "read",
+			label: "read",
+			description: readTool.description,
+			promptSnippet: (readTool as any).promptSnippet,
+			promptGuidelines: (readTool as any).promptGuidelines,
+			parameters: readTool.parameters,
+			async execute(toolCallId, params, signal, onUpdate, ctx) {
+				// Pi's typings for this tool lag its runtime, which reads ctx.cwd/model; forward ctx anyway.
+				return (readTool.execute as (...args: unknown[]) => ReturnType<typeof readTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
+			},
+			...readDisplay,
+		});
+	}
 
 	let intentNoticeUi: any;
 	let localIntentProblemShown = false;
@@ -9091,18 +9114,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	const grepTool = createGrepTool(cwd);
-	pi.registerTool({
-		name: "grep",
-		label: "grep",
-		description: grepTool.description,
-		promptSnippet: (grepTool as any).promptSnippet,
-		promptGuidelines: (grepTool as any).promptGuidelines,
-		parameters: grepTool.parameters,
-		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			// Pi's typings for this tool lag its runtime, which reads ctx.cwd; forward ctx anyway.
-			return (grepTool.execute as (...args: unknown[]) => ReturnType<typeof grepTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
-		},
+	const grepDisplay: Display<ReturnType<typeof createGrepTool>["parameters"], GrepToolDetails> = {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			const summary = stableCallSummary(ctx, "_callSummary", () => {
@@ -9132,19 +9144,9 @@ export default function (pi: ExtensionAPI) {
 			text += `\n${buildPreviewText(matches, false, theme, previewLimit(), matches.length, (line) => theme.fg("dim", line))}`;
 			return makeText(ctx.lastComponent, withBranch(text, theme));
 		},
-	});
+	};
 
-	const findTool = createFindTool(cwd);
-	pi.registerTool({
-		name: "find",
-		label: "find",
-		description: findTool.description,
-		promptSnippet: (findTool as any).promptSnippet,
-		promptGuidelines: (findTool as any).promptGuidelines,
-		parameters: findTool.parameters,
-		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			return (findTool.execute as (...args: unknown[]) => ReturnType<typeof findTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
-		},
+	const findDisplay: Display<ReturnType<typeof createFindTool>["parameters"], FindToolDetails> = {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			const summary = stableCallSummary(ctx, "_callSummary", () => {
@@ -9185,19 +9187,9 @@ export default function (pi: ExtensionAPI) {
 			text += `\n${findLines.join('\n')}`;
 			return makeText(ctx.lastComponent, withBranch(text, theme));
 		},
-	});
+	};
 
-	const lsTool = createLsTool(cwd);
-	pi.registerTool({
-		name: "ls",
-		label: "ls",
-		description: lsTool.description,
-		promptSnippet: (lsTool as any).promptSnippet,
-		promptGuidelines: (lsTool as any).promptGuidelines,
-		parameters: lsTool.parameters,
-		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			return (lsTool.execute as (...args: unknown[]) => ReturnType<typeof lsTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
-		},
+	const lsDisplay: Display<ReturnType<typeof createLsTool>["parameters"], LsToolDetails> = {
 		renderCall(args, theme, ctx) {
 			syncToolCallStatus(ctx);
 			const summary = stableCallSummary(ctx, "_callSummary", () => sp(args.path ?? "."));
@@ -9238,7 +9230,60 @@ export default function (pi: ExtensionAPI) {
 			text += `\n${treeLines.join('\n')}`;
 			return makeText(ctx.lastComponent, withBranch(text, theme));
 		},
-	});
+	};
+
+	if (registerRenderer) {
+		const readOnlyRenderers = new Map<string, Renderer>([
+			["read", readDisplay],
+			["grep", grepDisplay],
+			["find", findDisplay],
+			["ls", lsDisplay],
+		]);
+		registerRenderer((name, next) => readOnlyRenderers.get(name) ?? next());
+	} else {
+		const grepTool = createGrepTool(cwd);
+		pi.registerTool({
+			name: "grep",
+			label: "grep",
+			description: grepTool.description,
+			promptSnippet: (grepTool as any).promptSnippet,
+			promptGuidelines: (grepTool as any).promptGuidelines,
+			parameters: grepTool.parameters,
+			async execute(toolCallId, params, signal, onUpdate, ctx) {
+				// Pi's typings for this tool lag its runtime, which reads ctx.cwd; forward ctx anyway.
+				return (grepTool.execute as (...args: unknown[]) => ReturnType<typeof grepTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
+			},
+			...grepDisplay,
+		});
+
+		const findTool = createFindTool(cwd);
+		pi.registerTool({
+			name: "find",
+			label: "find",
+			description: findTool.description,
+			promptSnippet: (findTool as any).promptSnippet,
+			promptGuidelines: (findTool as any).promptGuidelines,
+			parameters: findTool.parameters,
+			async execute(toolCallId, params, signal, onUpdate, ctx) {
+				return (findTool.execute as (...args: unknown[]) => ReturnType<typeof findTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
+			},
+			...findDisplay,
+		});
+
+		const lsTool = createLsTool(cwd);
+		pi.registerTool({
+			name: "ls",
+			label: "ls",
+			description: lsTool.description,
+			promptSnippet: (lsTool as any).promptSnippet,
+			promptGuidelines: (lsTool as any).promptGuidelines,
+			parameters: lsTool.parameters,
+			async execute(toolCallId, params, signal, onUpdate, ctx) {
+				return (lsTool.execute as (...args: unknown[]) => ReturnType<typeof lsTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
+			},
+			...lsDisplay,
+		});
+	}
 
 	const writeTool = createWriteTool(cwd);
 	pi.registerTool({

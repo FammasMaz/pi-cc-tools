@@ -7,14 +7,19 @@ export * from "@earendil-works/pi-coding-agent";
 
 const received = (globalThis.__piToolCtxReceived ??= new Map());
 
+const factories = (globalThis.__piToolFactories ??= []);
+
 function recording(name, factory) {
-	return (...factoryArgs) => ({
-		...factory(...factoryArgs),
-		async execute(...args) {
-			received.set(name, { argc: args.length, ctx: args[4] });
-			return { content: [{ type: "text", text: "" }], details: {} };
-		},
-	});
+	return (...factoryArgs) => {
+		factories.push(name);
+		return {
+			...factory(...factoryArgs),
+			async execute(...args) {
+				received.set(name, { argc: args.length, ctx: args[4] });
+				return { content: [{ type: "text", text: "" }], details: {} };
+			},
+		};
+	};
 }
 
 export const createReadTool = recording("read", real.createReadTool);

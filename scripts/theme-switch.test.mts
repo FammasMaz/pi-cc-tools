@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,8 +17,8 @@ const { Container } = await import("@earendil-works/pi-tui");
 const themes = await import("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
 themes.initTheme("dark", false);
 
-const tools = new Map<string, any>();
-const fakePi = { registerTool: (tool: any) => tools.set(tool.name, tool), registerCommand() {}, registerShortcut() {}, on() {}, getThinkingLevel: () => "off", getAllTools: () => [...tools.values()] };
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
+const fakePi = { ...registration, registerCommand() {}, registerShortcut() {}, on() {}, getThinkingLevel: () => "off", getAllTools: () => [...tools.values()] };
 (await import("../extensions/index.ts")).default(fakePi as any);
 
 const cwd = mkdtempSync(join(tmpdir(), "theme-switch-"));
@@ -39,7 +40,7 @@ async function settle(component: any, width = 120): Promise<string> {
 }
 
 function editRow(path: string) {
-	const row = new ToolExecutionComponent("edit", `edit-${Math.random()}`, { path, edits: [{ oldText: "const r10 = 10;", newText: "const r10 = 1000;" }] }, { showImages: false }, tools.get("edit"), ui, cwd) as any;
+	const row = new ToolExecutionComponent("edit", `edit-${Math.random()}`, { path, edits: [{ oldText: "const r10 = 10;", newText: "const r10 = 1000;" }] }, { showImages: false }, rendererFor("edit"), ui, cwd) as any;
 	row.setArgsComplete();
 	return row;
 }
@@ -47,7 +48,7 @@ function editRow(path: string) {
 function groupedRows(expanded: boolean) {
 	const chat = new Container();
 	for (const [name, args, text] of [["grep", { pattern: "foo" }, "a.ts:1: foo"], ["read", { path: "b.ts" }, "line1\nline2"]] as const) {
-		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, tools.get(name), ui, cwd) as any;
+		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, rendererFor(name), ui, cwd) as any;
 		row.setArgsComplete();
 		row.updateResult({ content: [{ type: "text", text }], isError: false }, false);
 		chat.addChild(row);

@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -18,9 +19,9 @@ process.chdir(cwd);
 // bashIntent is opt-in; these tests turn it on.
 writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ bashIntent: true }));
 
-const tools = new Map<string, any>();
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
 const fakePi = {
-	registerTool: (tool: any) => tools.set(tool.name, tool),
+	...registration,
 	registerCommand() {},
 	registerShortcut() {},
 	on() {},
@@ -62,7 +63,7 @@ test("a labelled bash row shows the label in place of the command; expanding sho
 		"bash-intent-row",
 		{ command: "npm test", displaySummary: "Check the test suite" },
 		{ showImages: false },
-		tools.get("bash"),
+		rendererFor("bash"),
 		ui,
 		cwd,
 	) as any;
@@ -89,7 +90,7 @@ test("bash rows preserve visible words while removing terminal controls and norm
 			displaySummary: "Run\n\ttests \x1b]8;;https://example.test\x1b\\first\x1b]8;;\x1b\\ \x9b31mred \x1b(Bcharset \x00 value",
 		},
 		{ showImages: false },
-		tools.get("bash"),
+		rendererFor("bash"),
 		ui,
 		cwd,
 	) as any;
@@ -143,7 +144,7 @@ test("Bash file-edit rows append intent without replacing their file target", ()
 		"bash-intent-file-edit",
 		{ command: "sed -i.bak 's/old/new/' stats.py", displaySummary: "Update the statistic" },
 		{ showImages: false },
-		tools.get("bash"),
+		rendererFor("bash"),
 		ui,
 		cwd,
 	) as any;
@@ -159,7 +160,7 @@ test("group summaries stay unchanged while expanded Bash rows show intent", () =
 		"bash-intent-group-read",
 		{ path: "package.json" },
 		{ showImages: false },
-		tools.get("read"),
+		rendererFor("read"),
 		ui,
 		cwd,
 	) as any;
@@ -169,7 +170,7 @@ test("group summaries stay unchanged while expanded Bash rows show intent", () =
 		"bash-intent-grouped",
 		{ command: "npm test", displaySummary: "Check the test suite" },
 		{ showImages: false },
-		tools.get("bash"),
+		rendererFor("bash"),
 		ui,
 		cwd,
 	) as any;

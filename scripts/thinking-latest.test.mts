@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -22,10 +23,10 @@ const { Container } = await import("@earendil-works/pi-tui");
 const themes = await import("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
 themes.initTheme("dark", false);
 
-const tools = new Map<string, any>();
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
 const commands = new Map<string, any>();
 (await import("../extensions/index.ts")).default({
-	registerTool: (tool: any) => tools.set(tool.name, tool),
+	...registration,
 	registerCommand: (name: string, command: any) => commands.set(name, command),
 	registerShortcut() {},
 	on() {},
@@ -49,7 +50,7 @@ function assistant(thought: string, extra: any[]) {
 }
 
 function tool(path: string) {
-	const row = new ToolExecutionComponent("read", `read-${path}`, { path }, { showImages: false }, tools.get("read"), ui as any, agentDir) as any;
+	const row = new ToolExecutionComponent("read", `read-${path}`, { path }, { showImages: false }, rendererFor("read"), ui as any, agentDir) as any;
 	row.setArgsComplete();
 	row.updateResult({ content: [{ type: "text", text: "1\n2" }], isError: false }, false);
 	return row;

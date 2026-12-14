@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { register } from "node:module";
@@ -15,10 +16,10 @@ initTheme("dark", false);
 
 const names = ["mcp__subagents__Agent", "mcp__magic-context__ctx_reduce", "mcp__subagents__get_subagent_result"];
 const mcpTools = names.map((name) => ({ name, label: name, description: "Tool from an MCP server", parameters: {}, execute: async () => ({ content: [] }) }));
-const tools = new Map<string, any>();
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
 const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
 const fakePi = {
-	registerTool: (tool: any) => tools.set(tool.name, tool),
+	...registration,
 	registerCommand() {},
 	registerShortcut() {},
 	on: (event: string, handler: any) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -36,7 +37,7 @@ const ui = { requestRender() {} };
 const visible = (lines: string[]) => strip(lines.join("\n")).split("\n").map((line) => line.trim()).filter(Boolean);
 
 function row(name: string, args: Record<string, unknown>, expanded = false) {
-	const definition = tools.get(name) ?? mcpTools.find((tool) => tool.name === name);
+	const definition = rendererFor(name) ?? mcpTools.find((tool) => tool.name === name);
 	const component = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, undefined, definition, ui as any, process.cwd()) as any;
 	component.setExpanded(expanded);
 	return component;

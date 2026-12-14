@@ -1,3 +1,4 @@
+import { toolRegistry } from "./tool-registry.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -24,9 +25,9 @@ const themes = await import("../node_modules/@earendil-works/pi-coding-agent/dis
 themes.initTheme("dark", false);
 const extension = await import("../extensions/index.ts");
 
-const tools = new Map<string, any>();
+const { tools, registration, rendererFor } = toolRegistry({ modern: true });
 extension.default({
-	registerTool: (tool: any) => tools.set(tool.name, tool),
+	...registration,
 	registerCommand() {},
 	registerShortcut() {},
 	on() {},
@@ -58,7 +59,7 @@ function fakeUi(following: boolean) {
 function group(ui: any) {
 	const chat = new Container();
 	for (const [name, args, text] of [["read", { path: "a.ts" }, "1\n2"], ["bash", { command: "ls" }, "a"]] as const) {
-		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, tools.get(name), ui, agentDir) as any;
+		const row = new ToolExecutionComponent(name, `${name}-${Math.random()}`, args, { showImages: false }, rendererFor(name), ui, agentDir) as any;
 		row.setArgsComplete();
 		row.updateResult({ content: [{ type: "text", text }], isError: false }, false);
 		chat.addChild(row);
@@ -104,7 +105,7 @@ test("the new lines are revealed without pushing the clicked row's header off sc
 });
 
 test("a wrapped last line continues under blank space, not under a connector", () => {
-	const row = new ToolExecutionComponent("read", "read-err", { path: "missing.ts" }, { showImages: false }, tools.get("read"), { requestRender() {} } as any, agentDir) as any;
+	const row = new ToolExecutionComponent("read", "read-err", { path: "missing.ts" }, { showImages: false }, rendererFor("read"), { requestRender() {} } as any, agentDir) as any;
 	row.setArgsComplete();
 	row.updateResult({ content: [{ type: "text", text: "ENOENT: no such file or directory, open '/tmp/a/very/long/path/that/wraps/missing.ts'" }], isError: true }, false);
 	row.setExpanded(true);
