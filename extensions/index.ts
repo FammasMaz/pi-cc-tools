@@ -8987,6 +8987,7 @@ export default function (pi: ExtensionAPI) {
 		name: "bash",
 		label: "bash",
 		description: bashTool.description,
+		...("outputSchema" in bashTool ? { outputSchema: bashTool.outputSchema } : {}),
 		promptSnippet: (bashTool as any).promptSnippet,
 		promptGuidelines: bashIntentGuidelines,
 		parameters: bashIntentEnabled ? bashParameters : bashTool.parameters,

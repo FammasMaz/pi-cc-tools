@@ -93,3 +93,9 @@ for (const name of ["read", "grep", "find", "ls"]) {
 		assert.deepEqual(modern, legacy);
 	});
 }
+
+test("bash override preserves the native output schema for Code Mode", () => {
+	assert.deepEqual(tools.get("bash").outputSchema, {
+		type: "object", properties: { output: { type: "string" } },
+	});
+});

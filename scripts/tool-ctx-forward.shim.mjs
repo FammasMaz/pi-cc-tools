@@ -23,7 +23,11 @@ function recording(name, factory) {
 }
 
 export const createReadTool = recording("read", real.createReadTool);
-export const createBashTool = recording("bash", real.createBashTool);
+// The pinned Pi SDK predates structured Bash output.
+export const createBashTool = recording("bash", (...args) => ({
+	...real.createBashTool(...args),
+	outputSchema: { type: "object", properties: { output: { type: "string" } } },
+}));
 export const createGrepTool = recording("grep", real.createGrepTool);
 export const createFindTool = recording("find", real.createFindTool);
 export const createLsTool = recording("ls", real.createLsTool);
