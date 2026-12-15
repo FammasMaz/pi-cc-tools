@@ -3,9 +3,15 @@
 > [!IMPORTANT]
 > **1.0.69 — package rename (permanent).** Canonical npm name is now [`pi-claude-code-ui`](https://www.npmjs.com/package/pi-claude-code-ui). `pi-claude-style-tools` is legacy and will not receive further releases. Install with `pi install npm:pi-claude-code-ui` or `npm i pi-claude-code-ui`.
 
-## Unreleased
+## 1.0.116 — 2026-12-15
+
+### Added
+
+- Optional streaming thinking preview (`/cc-tools thinking preview 5`, disabled by default) adapted from #49.
 
 ### Fixed
+
+- Bash preserves the native output schema for structured Code Mode results (#50, #51).
 
 - `grep` and `find` keep their styled header when `path` arrives before `pattern` during streaming.
 

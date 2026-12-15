@@ -156,3 +156,17 @@ test("native declarations, text, image fallback and autoResize match pi without 
 		assert.deepEqual(await inSession([extensionPath], options, inspect), baseline);
 	}
 });
+
+test("Bash retains the native Code Mode schema and structured results", async () => {
+	const schema = await inSession([], {}, session => session.getToolDefinition("bash").outputSchema);
+	assert.ok(schema);
+	await inSession([extensionPath], {}, async session => {
+		const bash = session.getToolDefinition("bash");
+		assert.deepEqual(bash.outputSchema, schema);
+		for (const [command, code] of [["echo hello", 0], ["seq 2500", 0], ["echo failed; exit 7", 7]] as const) {
+			const result = await bash.execute("call", { command }, undefined, undefined, { cwd, sessionManager: session.sessionManager, model: session.model, thinkingLevel: session.thinkingLevel });
+			assert.equal(result.structuredContent.exit_code, code);
+			if (command === "seq 2500") assert.equal(result.structuredContent.output.trim().split("\n").length, 2500);
+		}
+	});
+});

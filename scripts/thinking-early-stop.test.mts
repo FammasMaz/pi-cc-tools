@@ -24,10 +24,11 @@ const { AssistantMessageComponent } = await import("@earendil-works/pi-coding-ag
 const themes = await import("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
 themes.initTheme("dark", false);
 
+let command: any;
 const handlers = new Map<string, Array<(event: any, ctx: any) => any>>();
 (await import("../extensions/index.ts")).default({
 	registerTool() {},
-	registerCommand() {},
+	registerCommand(name, spec) { if (name === "cc-tools") command = spec; },
 	registerShortcut() {},
 	on: (name: string, handler: any) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
 	getThinkingLevel: () => "high",
@@ -87,4 +88,26 @@ test("early finish_reason stop keeps thinking live and records the real duration
 	await emit("message_end", { message: partial });
 	component.updateContent(partial, true);
 	assert.match(render(), /Thought for 1s/);
+});
+
+test("streaming preview is opt-in and respects manual expansion", async () => {
+	const message: any = { role: "assistant", api: "openai-responses", content: [{ type: "thinking", thinking: "first\n\nmiddle\n\nlast" }] };
+	const component = new AssistantMessageComponent(undefined, true);
+	const render = () => {
+		component.updateContent(message, true);
+		return plain(component.render(80).join("\n"));
+	};
+	await emit("message_start", { message });
+	await emit("message_update", { message, assistantMessageEvent: { type: "thinking_start" } });
+	assert.match(render(), /first/);
+	await command.handler("thinking preview 2", { hasUI: false });
+	assert.doesNotMatch(render(), /first/);
+	assert.match(render(), /last/);
+	component.setHideThinkingBlock(false);
+	assert.match(render(), /first/);
+	component.setHideThinkingBlock(true);
+	assert.doesNotMatch(render(), /first/);
+	await command.handler("thinking preview off", { hasUI: false });
+	assert.match(render(), /first/);
+	await emit("message_end", { message });
 });

@@ -222,6 +222,8 @@ interface SettingsFile {
 	 * tool rows they separated merge into one group.
 	 */
 	thinkingMode?: "live" | "full" | "latest";
+	// Optional streaming tail preview when thinking is collapsed.
+	thinkingFoldPreviewLines?: number;
 }
 
 let _settingsCache: { value: SettingsFile; timestamp: number } | null = null;
@@ -631,6 +633,11 @@ const THINKING_MODES = ["live", "full", "latest"] as const;
 
 function getThinkingMode(): ThinkingMode {
 	return getMode(readSettings().thinkingMode, THINKING_MODES, "live");
+}
+
+function getThinkingFoldPreviewLines(): number {
+	const raw = readSettings().thinkingFoldPreviewLines;
+	return typeof raw === "number" && Number.isInteger(raw) && raw >= 1 && raw <= 20 ? raw : 0;
 }
 
 function isAssistantThinkingComplete(comp: any, message: any): boolean {
@@ -3112,6 +3119,7 @@ class ThinkingParagraph {
 	private cachedHovered = false;
 	private chromeEpoch = -1;
 	private options?: MarkdownOptions;
+	readonly previewLines: number;
 
 	setHovered(hovered: boolean): void {
 		if (this.hovered === hovered) return;
@@ -3124,11 +3132,13 @@ class ThinkingParagraph {
 		_markdownTheme: ConstructorParameters<typeof Markdown>[3],
 		_defaultTextStyle?: ConstructorParameters<typeof Markdown>[4],
 		options?: MarkdownOptions,
+		previewLines = 0,
 	) {
 		// Prefix only the renderer's private copy. The assistant message itself is
 		// canonical session data and must remain untouched for compaction replay.
 		this.text = prefixThinkingLine(stripTransientMagicContextTags(text), undefined);
 		this.options = options;
+		this.previewLines = previewLines;
 	}
 
 	private thinkingMarkdown(): InstanceType<typeof Markdown> {
@@ -3190,7 +3200,8 @@ class ThinkingParagraph {
 			this.cachedLines = [clampLineWidth(` ${prefix} `, safeWidth)];
 			return this.cachedLines;
 		}
-		const lines = sanitizeRenderedTextBlockLines(md.render(safeWidth - PREFIX_W), safeWidth - PREFIX_W);
+		const allLines = sanitizeRenderedTextBlockLines(md.render(safeWidth - PREFIX_W), safeWidth - PREFIX_W);
+		const lines = this.previewLines ? allLines.slice(-this.previewLines) : allLines;
 		const displayLines = this.hovered ? lines.map((line) => brightenRenderedLine(line)) : lines;
 		let symbolPlaced = false;
 		const gutter = copySkip("   ");
@@ -3717,12 +3728,13 @@ function patchAssistantMessages(): void {
 			// Pi wraps this in theme.italic/fg again — keep plain label for the placeholder pass.
 			(this as any).hiddenThinkingLabel = "Thinking…";
 		}
-		if (showLiveThinking) (this as any).hideThinkingBlock = false;
+		const previewLines = showLiveThinking && override === undefined ? getThinkingFoldPreviewLines() : 0;
+		(this as any).hideThinkingBlock = hideThinking;
 		try {
 			// Call original to build all children (text, thinking, spacers, errors)
 			originalUpdateContent.call(this, message, isStreaming);
 		} finally {
-			if (showLiveThinking) (this as any).hideThinkingBlock = true;
+			(this as any).hideThinkingBlock = thinkingCollapsed;
 		}
 		// Replace text-block Markdown children with DottedParagraph wrappers
 		const container = (this as any).contentContainer;
@@ -3741,7 +3753,7 @@ function patchAssistantMessages(): void {
 				const isThinking = !!(inner as any).defaultTextStyle?.italic;
 				if (isThinking) {
 					const style = (inner as any).defaultTextStyle;
-					const replacement = new ThinkingParagraph(text, mdTheme, style, options);
+					const replacement = new ThinkingParagraph(text, mdTheme, style, options, previewLines);
 					if ((child as any)?.child !== undefined) {
 						(child as any).child = replacement;
 					} else {
@@ -3853,7 +3865,9 @@ function patchAssistantFullscreenMouse(): void {
 				? this.thinkingVisibilityOverrides
 				: new Map();
 			this.thinkingVisibilityOverrides = overrides;
-			const expanding = hovered instanceof ThinkingParagraph;
+			// Override value is the hidden flag: a fully-expanded paragraph hides
+			// on click, but a fold preview expands to full thinking instead.
+			const expanding = hovered instanceof ThinkingParagraph && !hovered.previewLines;
 			keepClickedRowInPlace(undefined, expanding, this, event);
 			overrides.set(0, expanding);
 			this.updateContent(this.lastMessage);
@@ -8398,6 +8412,7 @@ export default function (pi: ExtensionAPI) {
 			`Tool style: ${toolBackgroundMode}`,
 			`Tool grouping: ${toolGroupingEnabled() ? "on" : "off"}`,
 			`Thinking: ${getThinkingMode()}`,
+			`Thinking preview: ${getThinkingFoldPreviewLines() || "off"}`,
 			`Bash labels: ${bashIntentMode}`,
 			`Extra detail: ${extraToolOutputExpanded ? "on" : "off"} (${rawKeyHint("ctrl+shift+o", "toggle")})`,
 		].join("\n"), "info");
@@ -8426,7 +8441,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (first === "thinking") {
 				const second = parts[1] ?? "";
-				return [...THINKING_MODES, "status"]
+				return [...THINKING_MODES, "preview", "status"]
 					.filter((m) => m.startsWith(second))
 					.map((m) => ({
 						value: `thinking ${m}`,
@@ -8435,6 +8450,7 @@ export default function (pi: ExtensionAPI) {
 							m === "live" ? "Only the thinking in progress expands; finished thinking is a Thought for Xs row (default)"
 							: m === "full" ? "Thinking always expanded, like stock pi"
 							: m === "latest" ? "Like live, but only the latest message keeps its thinking; tool calls around earlier thinking merge"
+							: m === "preview" ? "Limit streaming thinking to the last 1-20 lines, or off"
 							: "Show the current mode",
 					}));
 			}
@@ -8509,7 +8525,22 @@ export default function (pi: ExtensionAPI) {
 			if (sub === "thinking") {
 				const arg = (parts[1] ?? "status").toLowerCase();
 				if (arg === "status" || !arg) {
-					if (ctx.hasUI) ctx.ui.notify(`Thinking: ${getThinkingMode()} (live = only streaming thinking expands; full = always expanded; latest = only the latest message keeps its thinking)`, "info");
+					if (ctx.hasUI) ctx.ui.notify(`Thinking: ${getThinkingMode()} (live = only streaming thinking expands; full = always expanded; latest = only the latest message keeps its thinking) · preview: ${getThinkingFoldPreviewLines() || "off"}`, "info");
+					return;
+				}
+				if (arg === "preview") {
+					const lines = parts[2] === "off" ? 0 : Number(parts[2]);
+					if (!Number.isInteger(lines) || lines < 0 || lines > 20 || (lines === 0 && parts[2] !== "off")) {
+						if (ctx.hasUI) ctx.ui.notify("Usage: /cc-tools thinking preview <1-20|off>", "error");
+						return;
+					}
+					writeSettingsKey("thinkingFoldPreviewLines", lines);
+					applyThinkingModeToChats();
+					if (ctx.hasUI) {
+						ctx.ui.setToolsExpanded(ctx.ui.getToolsExpanded());
+						requestChatRender(ctx);
+						ctx.ui.notify(`Thinking preview: ${lines || "off"}`, "info");
+					}
 					return;
 				}
 				if (!(THINKING_MODES as readonly string[]).includes(arg)) {

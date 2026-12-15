@@ -92,6 +92,7 @@ With [pi-subagents](https://github.com/tintinweb/pi-subagents), `Agent` calls ge
 | `/cc-tools outlines`, `transparent`, `default` | Tool row style: rules around each tool, no rules (default), or pi's own backgrounds |
 | `/cc-tools group on`, `off`, `toggle` | Fold consecutive tool calls into one row |
 | `/cc-tools thinking live`, `full`, `latest` | How finished thinking is shown |
+| `/cc-tools thinking preview 5` or `off` | In live/latest with thinking collapsed, show only the last 1–20 rendered lines while streaming. Off by default. Ctrl+T expands the full text. |
 | `/cc-tools intent off`, `model`, `local`, `status` | Where bash labels come from; applies after `/reload` |
 | `/cc-tools detail on`, `off`, `toggle` | Higher preview limits, same as `Ctrl+Shift+O` |
 | `/cc-theme terminal on`, `off`, `status` | Follow the terminal's colors, or go back to your previous theme |

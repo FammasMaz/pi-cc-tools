@@ -95,7 +95,7 @@ for (const name of ["read", "grep", "find", "ls"]) {
 }
 
 test("bash override preserves the native output schema for Code Mode", () => {
-	assert.deepEqual(tools.get("bash").outputSchema, {
+	for (const { tools } of registries) assert.deepEqual(tools.get("bash").outputSchema, {
 		type: "object", properties: { output: { type: "string" } },
 	});
 });
