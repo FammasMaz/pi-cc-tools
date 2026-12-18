@@ -23,6 +23,7 @@ import {
 	keyText,
 	rawKeyHint,
 	createBashTool,
+	createBashToolDefinition,
 	createEditTool,
 	createEditToolDefinition,
 	createFindTool,
@@ -8985,6 +8986,7 @@ export default function (pi: ExtensionAPI) {
 		} catch { /* session ended */ }
 	};
 	const bashTool = createBashTool(cwd);
+	const bashPrompt = promptMetadata(createBashToolDefinition(cwd));
 	// Read once per load: "model" changes the bash tool and the model's instructions, which are
 	// fixed when the tool registers, so every mode switch applies on the next start or /reload.
 	const bashIntentMode: BashIntentMode = normalizeBashIntentMode(readSettings().bashIntent);
@@ -9019,17 +9021,17 @@ export default function (pi: ExtensionAPI) {
 	} as typeof bashTool.parameters;
 	const bashIntentGuidelines = bashIntentEnabled
 		? [
-			...((bashTool as any).promptGuidelines ?? []),
+			...(bashPrompt.promptGuidelines ?? []),
 			"When calling bash, include displaySummary: a concise user-facing purpose in the user's current language. Do not include credentials, secrets, or command output.",
 		]
-		: (bashTool as any).promptGuidelines;
+		: bashPrompt.promptGuidelines;
 
 	pi.registerTool({
 		name: "bash",
 		label: "bash",
 		description: bashTool.description,
 		...("outputSchema" in bashTool ? { outputSchema: bashTool.outputSchema } : {}),
-		promptSnippet: (bashTool as any).promptSnippet,
+		promptSnippet: bashPrompt.promptSnippet,
 		promptGuidelines: bashIntentGuidelines,
 		parameters: bashIntentEnabled ? bashParameters : bashTool.parameters,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {

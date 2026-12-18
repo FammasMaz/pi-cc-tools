@@ -12,6 +12,7 @@ assert.deepEqual(errors, []);
 const [extension] = extensions;
 
 const nativeDefinitions = {
+	bash: pi.createBashToolDefinition,
 	read: pi.createReadToolDefinition,
 	grep: pi.createGrepToolDefinition,
 	find: pi.createFindToolDefinition,
@@ -26,6 +27,11 @@ for (const [name, createDefinition] of Object.entries(nativeDefinitions)) {
 		const { definition } = extension.tools.get(name);
 		assert.ok(native.promptSnippet, `Pi defines a ${name} prompt snippet`);
 		assert.equal(definition.promptSnippet, native.promptSnippet);
-		assert.deepEqual(definition.promptGuidelines, native.promptGuidelines);
+		if (name === "bash" && "displaySummary" in definition.parameters.properties) {
+			assert.match(definition.promptGuidelines.at(-1), /include displaySummary/);
+			assert.deepEqual(definition.promptGuidelines.slice(0, -1), native.promptGuidelines ?? []);
+		} else {
+			assert.deepEqual(definition.promptGuidelines, native.promptGuidelines);
+		}
 	});
 }
