@@ -24,11 +24,17 @@ import {
 	rawKeyHint,
 	createBashTool,
 	createEditTool,
+	createEditToolDefinition,
 	createFindTool,
+	createFindToolDefinition,
 	createGrepTool,
+	createGrepToolDefinition,
 	createLsTool,
+	createLsToolDefinition,
 	createReadTool,
+	createReadToolDefinition,
 	createWriteTool,
+	createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import {
 	Box,
@@ -8352,6 +8358,11 @@ function renderBashFileEditResult(edit: BashFileEdit, records: BashFileEditRecor
 	return makeResponsiveDiffText(ctx, ctx.lastComponent, withFinalBranchBlock(blocks.join("\n"), theme, false, records.length === 1));
 }
 
+// Pi's create*Tool() wraps the definition into an AgentTool and drops these fields, so take them from the definition.
+function promptMetadata({ promptSnippet, promptGuidelines }: ToolDefinition<any, any>) {
+	return { promptSnippet, promptGuidelines };
+}
+
 // ===========================================================================
 // Extension
 // ===========================================================================
@@ -8956,8 +8967,7 @@ export default function (pi: ExtensionAPI) {
 			name: "read",
 			label: "read",
 			description: readTool.description,
-			promptSnippet: (readTool as any).promptSnippet,
-			promptGuidelines: (readTool as any).promptGuidelines,
+			...promptMetadata(createReadToolDefinition(cwd)),
 			parameters: readTool.parameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				// Pi's typings for this tool lag its runtime, which reads ctx.cwd/model; forward ctx anyway.
@@ -9280,8 +9290,7 @@ export default function (pi: ExtensionAPI) {
 			name: "grep",
 			label: "grep",
 			description: grepTool.description,
-			promptSnippet: (grepTool as any).promptSnippet,
-			promptGuidelines: (grepTool as any).promptGuidelines,
+			...promptMetadata(createGrepToolDefinition(cwd)),
 			parameters: grepTool.parameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				// Pi's typings for this tool lag its runtime, which reads ctx.cwd; forward ctx anyway.
@@ -9295,8 +9304,7 @@ export default function (pi: ExtensionAPI) {
 			name: "find",
 			label: "find",
 			description: findTool.description,
-			promptSnippet: (findTool as any).promptSnippet,
-			promptGuidelines: (findTool as any).promptGuidelines,
+			...promptMetadata(createFindToolDefinition(cwd)),
 			parameters: findTool.parameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				return (findTool.execute as (...args: unknown[]) => ReturnType<typeof findTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
@@ -9309,8 +9317,7 @@ export default function (pi: ExtensionAPI) {
 			name: "ls",
 			label: "ls",
 			description: lsTool.description,
-			promptSnippet: (lsTool as any).promptSnippet,
-			promptGuidelines: (lsTool as any).promptGuidelines,
+			...promptMetadata(createLsToolDefinition(cwd)),
 			parameters: lsTool.parameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				return (lsTool.execute as (...args: unknown[]) => ReturnType<typeof lsTool.execute>)(toolCallId, params, signal, onUpdate, ctx);
@@ -9324,8 +9331,7 @@ export default function (pi: ExtensionAPI) {
 		name: "write",
 		label: "write",
 		description: writeTool.description,
-		promptSnippet: (writeTool as any).promptSnippet,
-		promptGuidelines: (writeTool as any).promptGuidelines,
+		...promptMetadata(createWriteToolDefinition(cwd)),
 		parameters: writeTool.parameters,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const fp = params.path ?? (params as any).file_path ?? "";
@@ -9461,8 +9467,7 @@ export default function (pi: ExtensionAPI) {
 		// while pi 1.4+ uses "default", so the row shifted by a column between versions.
 		renderShell: "default",
 		description: editTool.description,
-		promptSnippet: (editTool as any).promptSnippet,
-		promptGuidelines: (editTool as any).promptGuidelines,
+		...promptMetadata(createEditToolDefinition(cwd)),
 		parameters: editTool.parameters,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const fp = params.path ?? (params as any).file_path ?? "";
